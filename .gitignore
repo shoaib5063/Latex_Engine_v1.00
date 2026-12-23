@@ -5,4 +5,7 @@ dist/
 .env
 .env.local
 projects/
+/projects/**
 *.log
+*.tsbuildinfo
+.prismlocal-chat-assets/

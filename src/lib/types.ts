@@ -61,6 +61,40 @@ export interface ChatToolCall {
   detail?: string;
 }
 
+export interface DiffLine {
+  type: "context" | "add" | "del";
+  oldLine: number | null;
+  newLine: number | null;
+  content: string;
+}
+
+export interface DiffHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: DiffLine[];
+}
+
+export interface FileChange {
+  path: string;
+  status: "modified" | "added" | "deleted";
+  additions: number;
+  deletions: number;
+  hunks: DiffHunk[];
+  reverted: boolean;
+  beforeContent: string | null;
+  afterContent: string | null;
+}
+
+export interface PromptChangeSet {
+  id: string;
+  prompt: string;
+  timestamp: string;
+  reverted: boolean;
+  files: FileChange[];
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -68,5 +102,6 @@ export interface ChatMessage {
   thoughts?: string;
   toolCalls?: ChatToolCall[];
   attachments?: string[];
+  changeSet?: PromptChangeSet;
   timestamp: number;
 }

@@ -7,12 +7,14 @@ import LatexEditor from "@/components/LatexEditor";
 import PdfViewer from "@/components/PdfViewer";
 import CompileLogs from "@/components/CompileLogs";
 import AntigravityChat from "@/components/AntigravityChat";
+import ReviewChangesModal from "@/components/ReviewChangesModal";
 import { ImportZipModal, NewProjectModal, SettingsModal } from "@/components/Modals";
 import {
   CompileResult,
   EnvironmentStatus,
   FileNode,
   ProjectMeta,
+  PromptChangeSet,
   TexEngineName,
 } from "@/lib/types";
 
@@ -38,6 +40,10 @@ export default function HomePage() {
   const [showNewModal, setShowNewModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewChangeSetId, setReviewChangeSetId] = useState<string | null>(null);
+  const [changeSets, setChangeSets] = useState<PromptChangeSet[]>([]);
+  const [reverting, setReverting] = useState(false);
 
   const [provider, setProvider] = useState<"antigravity" | "gemini-api">("antigravity");
   const [geminiApiKey, setGeminiApiKey] = useState("");
@@ -75,6 +81,14 @@ export default function HomePage() {
     setDirty(false);
   }, []);
 
+  const loadChangeSets = useCallback(async (projectId: string) => {
+    const res = await fetch(`/api/projects/${projectId}/changes`);
+    if (res.ok) {
+      const data = await res.json();
+      setChangeSets(data.changeSets || []);
+    }
+  }, []);
+
   const loadProject = useCallback(
     async (projectId: string, preserveActiveFile = false) => {
       const res = await fetch(`/api/projects/${projectId}`);
@@ -84,6 +98,7 @@ export default function HomePage() {
       const tree: FileNode[] = data.files || [];
       setActiveProject(proj);
       setFiles(tree);
+      void loadChangeSets(projectId);
 
       const defaultPdf = (proj.mainFile || "main.tex").replace(/\.tex$/i, ".pdf");
       // Check if a compiled PDF already exists on disk
@@ -389,13 +404,61 @@ export default function HomePage() {
     setDirty(true);
   };
 
-  const handleAiFilesChanged = useCallback(async () => {
-    if (!activeProject) return;
-    await loadProject(activeProject.id, true);
-    if (autoCompile) {
-      void handleCompile();
-    }
-  }, [activeProject, autoCompile, handleCompile, loadProject]);
+  const handleAiFilesChanged = useCallback(
+    async (newChangeSet?: PromptChangeSet | null) => {
+      if (!activeProject) return;
+      if (newChangeSet) {
+        setChangeSets((prev) => [newChangeSet, ...prev.filter((c) => c.id !== newChangeSet.id)]);
+      } else {
+        await loadChangeSets(activeProject.id);
+      }
+      await loadProject(activeProject.id, true);
+      if (autoCompile) {
+        void handleCompile();
+      }
+    },
+    [activeProject, autoCompile, handleCompile, loadChangeSets, loadProject]
+  );
+
+  const handleUndoOrRedo = useCallback(
+    async (changeSetId: string, filePath?: string, action: "undo" | "redo" = "undo") => {
+      if (!activeProject || reverting) return;
+      setReverting(true);
+      try {
+        const res = await fetch(`/api/projects/${activeProject.id}/changes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ changeSetId, filePath, action }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setChangeSets(data.changeSets || []);
+          setFiles(data.files || []);
+          if (activeFile) {
+            const checkRes = await fetch(
+              `/api/projects/${activeProject.id}/files?path=${encodeURIComponent(activeFile)}`
+            );
+            if (checkRes.ok) {
+              const fileData = await checkRes.json();
+              setFileContent(fileData.content ?? "");
+              setIsBinary(Boolean(fileData.isBinary));
+              setDirty(false);
+            } else {
+              await loadFile(activeProject.id, activeProject.mainFile || "main.tex");
+            }
+          }
+          if (autoCompile) {
+            void handleCompile();
+          }
+        }
+      } finally {
+        setReverting(false);
+      }
+    },
+    [activeFile, activeProject, autoCompile, handleCompile, loadFile, reverting]
+  );
+
+  const latestActiveChangeSet = changeSets.find((c) => !c.reverted) || null;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0f1117] text-gray-100">
@@ -408,6 +471,8 @@ export default function HomePage() {
         lastCompile={lastCompile}
         showLogs={showLogs}
         showAi={showAi}
+        latestActiveChangeSet={latestActiveChangeSet}
+        totalChangeSets={changeSets.length}
         onSelectProject={(id) => void loadProject(id)}
         onNewProject={() => setShowNewModal(true)}
         onImportZip={() => setShowImportModal(true)}
@@ -425,6 +490,15 @@ export default function HomePage() {
         }}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onToggleAi={() => setShowAi((v) => !v)}
+        onOpenReviewChanges={() => {
+          setReviewChangeSetId(latestActiveChangeSet?.id || changeSets[0]?.id || null);
+          setShowReviewModal(true);
+        }}
+        onQuickUndo={() => {
+          if (latestActiveChangeSet) {
+            void handleUndoOrRedo(latestActiveChangeSet.id, undefined, "undo");
+          }
+        }}
         onOpenSettings={() => setShowSettingsModal(true)}
       />
 
@@ -489,11 +563,27 @@ export default function HomePage() {
             pendingPrompt={pendingPrompt}
             provider={provider}
             geminiApiKey={geminiApiKey}
+            changeSets={changeSets}
             onInsertCode={handleInsertCode}
-            onFilesChanged={() => void handleAiFilesChanged()}
+            onFilesChanged={(cs) => void handleAiFilesChanged(cs)}
+            onReviewChanges={(csId) => {
+              setReviewChangeSetId(csId);
+              setShowReviewModal(true);
+            }}
+            onUndoChangeSet={(csId, action) => void handleUndoOrRedo(csId, undefined, action)}
           />
         )}
       </main>
+
+      <ReviewChangesModal
+        open={showReviewModal}
+        changeSets={changeSets}
+        initialChangeSetId={reviewChangeSetId}
+        reverting={reverting}
+        onUndoOrRedo={handleUndoOrRedo}
+        onJumpToFileLine={(file, line) => void handleJumpToLine(file, line)}
+        onClose={() => setShowReviewModal(false)}
+      />
 
       <NewProjectModal
         open={showNewModal}

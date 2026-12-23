@@ -15,8 +15,16 @@ import {
   AlertCircle,
   ChevronDown,
   Trash2,
+  GitCompare,
+  Undo2,
 } from "lucide-react";
-import { CompileResult, EnvironmentStatus, ProjectMeta, TexEngineName } from "@/lib/types";
+import {
+  CompileResult,
+  EnvironmentStatus,
+  ProjectMeta,
+  PromptChangeSet,
+  TexEngineName,
+} from "@/lib/types";
 
 interface TopBarProps {
   projects: ProjectMeta[];
@@ -27,6 +35,8 @@ interface TopBarProps {
   lastCompile: CompileResult | null;
   showLogs: boolean;
   showAi: boolean;
+  latestActiveChangeSet: PromptChangeSet | null;
+  totalChangeSets: number;
   onSelectProject: (id: string) => void;
   onNewProject: () => void;
   onImportZip: () => void;
@@ -38,6 +48,8 @@ interface TopBarProps {
   onDownloadPdf: () => void;
   onToggleLogs: () => void;
   onToggleAi: () => void;
+  onOpenReviewChanges: () => void;
+  onQuickUndo: () => void;
   onOpenSettings: () => void;
 }
 
@@ -50,6 +62,8 @@ export default function TopBar({
   lastCompile,
   showLogs,
   showAi,
+  latestActiveChangeSet,
+  totalChangeSets,
   onSelectProject,
   onNewProject,
   onImportZip,
@@ -61,6 +75,8 @@ export default function TopBar({
   onDownloadPdf,
   onToggleLogs,
   onToggleAi,
+  onOpenReviewChanges,
+  onQuickUndo,
   onOpenSettings,
 }: TopBarProps) {
   const installedEngines = new Set(envStatus?.tex.engines.map((e) => e.name) ?? []);
@@ -225,6 +241,32 @@ export default function TopBar({
           <Terminal className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">Logs</span>
         </button>
+
+        <button
+          onClick={onOpenReviewChanges}
+          disabled={totalChangeSets === 0}
+          title="Review AI Changes"
+          className="flex items-center gap-1 rounded-md border border-[#2a2f3d] bg-[#1e222d] px-2 py-1 text-xs text-gray-200 hover:bg-[#272c3a] disabled:opacity-40"
+        >
+          <GitCompare className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden xl:inline">Changes</span>
+          {latestActiveChangeSet && (
+            <span className="rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-amber-300">
+              {latestActiveChangeSet.files.filter((f) => !f.reverted).length}
+            </span>
+          )}
+        </button>
+
+        {latestActiveChangeSet && (
+          <button
+            onClick={onQuickUndo}
+            title={`Undo previous AI edit: "${latestActiveChangeSet.prompt}"`}
+            className="flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/15 px-2 py-1 text-xs text-red-200 hover:bg-red-500/25"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Undo AI</span>
+          </button>
+        )}
 
         <button
           onClick={onToggleAi}

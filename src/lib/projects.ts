@@ -5,6 +5,8 @@ import { PROJECTS_ROOT, resolveSafeProjectDir, resolveSafeProjectFile } from "./
 import { FileNode, ProjectMeta, TexEngineName } from "./types";
 
 const META_FILENAME = ".prismlocal.json";
+const CHANGES_FILENAME = ".prismlocal-changes.json";
+const CHAT_ASSETS_DIR = ".prismlocal-chat-assets";
 
 const IGNORED_TREE_EXTENSIONS = new Set([
   ".aux",
@@ -237,7 +239,14 @@ export function listProjectFiles(projectId: string, includeArtifacts = false): F
     const nodes: FileNode[] = [];
 
     for (const entry of entries) {
-      if (entry.name === META_FILENAME || entry.name.startsWith(".git")) continue;
+      if (
+        entry.name === META_FILENAME ||
+        entry.name === CHANGES_FILENAME ||
+        entry.name === CHAT_ASSETS_DIR ||
+        entry.name.startsWith(".git")
+      ) {
+        continue;
+      }
       if (!includeArtifacts && !entry.isDirectory() && isBuildArtifact(entry.name)) continue;
 
       const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
@@ -373,7 +382,14 @@ export async function exportProjectZip(projectId: string): Promise<Buffer> {
   function addDir(currentDir: string, prefix: string) {
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === META_FILENAME || entry.name.startsWith(".git")) continue;
+      if (
+        entry.name === META_FILENAME ||
+        entry.name === CHANGES_FILENAME ||
+        entry.name === CHAT_ASSETS_DIR ||
+        entry.name.startsWith(".git")
+      ) {
+        continue;
+      }
       if (!entry.isDirectory() && isBuildArtifact(entry.name)) continue;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(currentDir, entry.name);
